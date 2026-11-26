@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import inspect
 import os
 import time
 import torch
@@ -114,8 +115,15 @@ class OnPolicyRunner:
             )
             if record_video:
                 print("Recording video for evaluation...")
+                video_path = self.video_dir / f"go2_eval_{it}.mp4"
                 cam = self.env.camera
-                cam.start_recording()
+                try:
+                    cam.start_recording(save_to_filename=str(video_path), fps=50)
+                except TypeError:
+                    cam.start_recording()
+                    stop_recording_kwargs = {"save_to_filename": str(video_path), "fps": 50}
+                else:
+                    stop_recording_kwargs = {}
             with torch.inference_mode():
                 foot_sums = {
                     "front_both_air": torch.zeros((), device=self.device),
@@ -168,8 +176,7 @@ class OnPolicyRunner:
                 # Compute returns
                 self.alg.compute_returns(obs)
             if record_video:
-                video_path = self.video_dir / f"go2_eval_{it}.mp4"
-                cam.stop_recording(save_to_filename=str(video_path), fps=50)
+                cam.stop_recording(**stop_recording_kwargs)
                 print(f"Video gespeichert unter: {video_path}")
                 if wandb.run is not None and video_path.exists():  # Prüfen, ob WandB aktiv ist
                         wandb.log({

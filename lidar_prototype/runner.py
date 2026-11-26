@@ -143,12 +143,13 @@ def make_eval_video(
     obs_td = env.get_observations()
 
     cam = env.camera
-    if "save_to_filename" in inspect.signature(cam.start_recording).parameters:
+    try:
         cam.start_recording(save_to_filename=str(video_path), fps=50)
-        stop_recording_kwargs = {}
-    else:
+    except TypeError:
         cam.start_recording()
         stop_recording_kwargs = {"save_to_filename": str(video_path), "fps": 50}
+    else:
+        stop_recording_kwargs = {}
 
     with torch.no_grad():
         for _ in range(eval_steps):
