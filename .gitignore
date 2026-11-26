@@ -1,5 +1,6 @@
 *.pyc
 *.ipynb
+!train_on_colab.ipynb
 *.pth
 *.DS_Store
 *.csv
@@ -21,4 +22,6 @@
 /second_prototype/logs/
 /third_prototype/logs/
 /third_prototype/video/
+/lidar_prototype/logs/
+/lidar_prototype/video/
 /old/

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 from copy import deepcopy
+import inspect
 import json
 import logging
 import os
@@ -142,7 +143,12 @@ def make_eval_video(
     obs_td = env.get_observations()
 
     cam = env.camera
-    cam.start_recording()
+    if "save_to_filename" in inspect.signature(cam.start_recording).parameters:
+        cam.start_recording(save_to_filename=str(video_path), fps=50)
+        stop_recording_kwargs = {}
+    else:
+        cam.start_recording()
+        stop_recording_kwargs = {"save_to_filename": str(video_path), "fps": 50}
 
     with torch.no_grad():
         for _ in range(eval_steps):
@@ -159,10 +165,7 @@ def make_eval_video(
             if bool(dones[0].item()):
                 break
 
-    cam.stop_recording(
-        save_to_filename=str(video_path),
-        fps=50,
-    )
+    cam.stop_recording(**stop_recording_kwargs)
 
     if wandb.run is not None:  # Prüfen, ob WandB aktiv ist
         wandb.log(
@@ -578,6 +581,7 @@ def main(argv=None) -> None:
         speed_y=0.0,
         speed_yaw=tmp_yaw[1],
     )
+    wandb.finish()
 
 
 if __name__ == "__main__":

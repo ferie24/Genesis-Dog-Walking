@@ -1,3 +1,4 @@
+import inspect
 import math
 from copy import deepcopy
 
@@ -208,27 +209,35 @@ class Go2WalkingEnv:
 
     def _create_scene(self):
         """Create the Genesis simulation scene"""
+        viewer_kwargs = {
+            "camera_pos": (3.0, 3.0, 2.0),
+            "camera_lookat": (0.0, 0.0, 0.5),
+            "camera_fov": 40,
+        }
+        if "refresh_rate" in inspect.signature(gs.options.ViewerOptions).parameters:
+            viewer_kwargs["refresh_rate"] = int(1 / self.dt)
+        else:
+            viewer_kwargs["max_FPS"] = int(1 / self.dt)
+
+        # dt wird nicht in RigidOptions gesetzt, da Genesis 1.4+ dt=0.02 sonst als
+        # 1 Substep interpretiert und mit SimOptions(dt=0.02, substeps=2) kollidiert.
+        rigid_kwargs = {
+            "constraint_solver": gs.constraint_solver.Newton,
+            "enable_collision": True,
+            "enable_joint_limit": True,
+            "enable_self_collision": False,
+        }
+
         self.scene = gs.Scene(
             sim_options=gs.options.SimOptions(
                 dt=self.dt,
                 substeps=2,
             ),
-            viewer_options=gs.options.ViewerOptions(
-                max_FPS=int(1 / self.dt),
-                camera_pos=(3.0, 3.0, 2.0),
-                camera_lookat=(0.0, 0.0, 0.5),
-                camera_fov=40,
-            ),
+            viewer_options=gs.options.ViewerOptions(**viewer_kwargs),
             vis_options=gs.options.VisOptions(
                 rendered_envs_idx=[0],
             ),
-            rigid_options=gs.options.RigidOptions(
-                dt=self.dt,
-                constraint_solver=gs.constraint_solver.Newton,
-                enable_collision=True,
-                enable_joint_limit=True,
-                enable_self_collision=False,
-            ),
+            rigid_options=gs.options.RigidOptions(**rigid_kwargs),
             show_viewer=self.show_viewer,
         )
 
@@ -287,12 +296,17 @@ class Go2WalkingEnv:
         """Mount the configured front-facing LiDAR before building the scene."""
         cfg = self.lidar_config
         base_link = self.robot.get_link("base")
+        link_idx_local = (
+            int(base_link.idx_local)
+            if getattr(base_link, "idx_local", None) is not None
+            else int(base_link.idx - self.robot.link_start)
+        )
 
         self.lidar = self.scene.add_sensor(
             gs.sensors.Lidar(
                 entity_idx=self.robot.idx,
-                link_idx_local=int(base_link.idx - self.robot.link_start),
-                pos_offset=cfg["lidar_offset"],
+                link_idx_local=link_idx_local,
+                pos_offset=tuple(cfg["lidar_offset"]),
                 # Genesis uses degrees; positive Y rotation points +X down.
                 euler_offset=(0.0, cfg["sensor_pitch_deg"], 0.0),
                 pattern=gs.sensors.SphericalPattern(
@@ -378,10 +392,19 @@ class Go2WalkingEnv:
         self.base_ang_vel = torch.zeros((self.num_envs, 3), device=self.device)
         self.base_height_above_terrain = torch.zeros(self.num_envs, device=self.device)
         if self.use_terrain:
-            self._terrain_heights_m = torch.as_tensor(
-                self.terrain.terrain_hf, device=self.device, dtype=torch.float32
-            ) * float(self.terrain.terrain_scale[1])
-            self._terrain_horizontal_scale = float(self.terrain.terrain_scale[0])
+            if getattr(self.terrain, "terrain_hf", None) is not None:
+                hf_raw = self.terrain.terrain_hf
+                h_scale = float(self.terrain.terrain_scale[0])
+                v_scale = float(self.terrain.terrain_scale[1])
+            else:
+                geom_meta = self.terrain.geoms[0].metadata
+                hf_raw = geom_meta["height_field"]
+                h_scale = float(geom_meta.get("horizontal_scale", 0.25))
+                v_scale = float(geom_meta.get("vertical_scale", 0.005))
+            self._terrain_heights_m = (
+                torch.as_tensor(hf_raw, device=self.device, dtype=torch.float32) * v_scale
+            )
+            self._terrain_horizontal_scale = h_scale
 
         # Contact sensors
         self.foot_contacts = torch.zeros((self.num_envs, 4), device=self.device)
@@ -662,6 +685,10 @@ class Go2WalkingEnv:
         max_range = self.lidar_config["max_range"]
 
         distances = self.lidar.read().distances
+        if isinstance(distances, torch.Tensor):
+            distances = distances.to(self.device, dtype=torch.float32, non_blocking=True)
+        else:
+            distances = torch.as_tensor(distances, device=self.device, dtype=torch.float32)
         distances = distances.reshape(self.num_envs, self.num_lidar_obs)
 
         distances = torch.nan_to_num(
