@@ -2,6 +2,8 @@ import inspect
 import math
 from copy import deepcopy
 
+from time import perf_counter
+
 import genesis as gs
 import numpy as np
 import torch
@@ -390,10 +392,15 @@ class Go2WalkingEnv:
                 geom_meta = self.terrain.geoms[0].metadata
                 hf_raw = geom_meta["height_field"]
                 morph = self.terrain_config["morph"]
-                h_scale = float(geom_meta.get("horizontal_scale", morph["horizontal_scale"]))
-                v_scale = float(geom_meta.get("vertical_scale", morph["vertical_scale"]))
+                h_scale = float(
+                    geom_meta.get("horizontal_scale", morph["horizontal_scale"])
+                )
+                v_scale = float(
+                    geom_meta.get("vertical_scale", morph["vertical_scale"])
+                )
             self._terrain_heights_m = (
-                torch.as_tensor(hf_raw, device=self.device, dtype=torch.float32) * v_scale
+                torch.as_tensor(hf_raw, device=self.device, dtype=torch.float32)
+                * v_scale
             )
             self._terrain_horizontal_scale = h_scale
 
@@ -496,11 +503,23 @@ class Go2WalkingEnv:
 
         self.robot.control_dofs_position(self.target_dof_pos, self.dof_indices)
         # Step simulation
+        torch.cuda.synchronize()
+        t0 = perf_counter()
         self.scene.step()
+        torch.cuda.synchronize()
+        t1 = perf_counter()
         self._update_lidar_observations()
+        torch.cuda.synchronize()
+        t2 = perf_counter()
+
+        
         # Update state
         self._update_state()
-
+        torch.cuda.synchronize()
+        t3 = perf_counter()
+        physics_ms = (t1 - t0) * 1_000
+        lidar_ms = (t2 - t1) * 1_000
+        state_ms = (t3 - t2) * 1_000
         # Compute observations and rewards
         self._compute_observations()
         rewards, lin_vel_x_rew = self._compute_rewards()
@@ -568,6 +587,9 @@ class Go2WalkingEnv:
             "time_outs": time_outs_out.float(),
             "lin_vel_x_rew": lin_vel_x_rew,
             "foot_diag": foot_diag,
+            "physics_ms": physics_ms,
+            "lidar_ms": lidar_ms,
+            "state_ms": state_ms,
         }
         if diagnostics is not None:
             extras["diagnostics"] = diagnostics
@@ -677,9 +699,13 @@ class Go2WalkingEnv:
 
         distances = self.lidar.read().distances
         if isinstance(distances, torch.Tensor):
-            distances = distances.to(self.device, dtype=torch.float32, non_blocking=True)
+            distances = distances.to(
+                self.device, dtype=torch.float32, non_blocking=True
+            )
         else:
-            distances = torch.as_tensor(distances, device=self.device, dtype=torch.float32)
+            distances = torch.as_tensor(
+                distances, device=self.device, dtype=torch.float32
+            )
         distances = distances.reshape(self.num_envs, self.num_lidar_obs)
 
         distances = torch.nan_to_num(

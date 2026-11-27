@@ -26,11 +26,15 @@ class OnPolicyRunner:
     alg: PPO
     """The actor-critic algorithm."""
 
-    def __init__(self, env: VecEnv, train_cfg: dict, 
-                 log_dir: str | None = None, 
-                 device: str = "cpu", 
-                 vid_interval: int = 200,
-                 video_dir: Path = Path("video.mp4"),) -> None:
+    def __init__(
+        self,
+        env: VecEnv,
+        train_cfg: dict,
+        log_dir: str | None = None,
+        device: str = "cpu",
+        vid_interval: int = 200,
+        video_dir: Path = Path("video.mp4"),
+    ) -> None:
         """Construct the runner, algorithm, and logging stack."""
         self.env = env
         self.cfg = train_cfg
@@ -64,16 +68,15 @@ class OnPolicyRunner:
         self.current_learning_iteration = 0
         self.counter = 0
         self.current_lin_vel_x = self.env.commands[0][0].item()
-        #self.current_lin_vel_x = torch.tensor(0.0, device=rewards.device)
+        # self.current_lin_vel_x = torch.tensor(0.0, device=rewards.device)
 
-
-    def learn(self, 
-              num_learning_iterations: int, 
-              init_at_random_ep_len: bool = False, 
-              #curriculum: bool = False, 
-              curriculum_cfg: dict | None = None,
-              ) -> None:
-        
+    def learn(
+        self,
+        num_learning_iterations: int,
+        init_at_random_ep_len: bool = False,
+        # curriculum: bool = False,
+        curriculum_cfg: dict | None = None,
+    ) -> None:
         """Run the learning loop for the specified number of iterations."""
         # Randomize initial episode lengths (for exploration)
         if init_at_random_ep_len:
@@ -101,13 +104,12 @@ class OnPolicyRunner:
         Aber lsite berechnen immer extra steps 
         alle 20 nen neuen ist ja uach falsch -> maybe einfach auslagern in extra funktion und da gucken, hier nur extras speichernv"""
 
-
         avg_rew_over_episodes = 0.0
         for it in range(start_it, total_it):
             start = time.time()
             # Rollout
             tracking_sum = torch.tensor(0.0, device=self.device)
-            tracking_count = 0  
+            tracking_count = 0
             record_video = (
                 self.vid_interval > 0
                 and it % self.vid_interval == 0
@@ -121,7 +123,10 @@ class OnPolicyRunner:
                     cam.start_recording(save_to_filename=str(video_path), fps=50)
                 except TypeError:
                     cam.start_recording()
-                    stop_recording_kwargs = {"save_to_filename": str(video_path), "fps": 50}
+                    stop_recording_kwargs = {
+                        "save_to_filename": str(video_path),
+                        "fps": 50,
+                    }
                 else:
                     stop_recording_kwargs = {}
             with torch.inference_mode():
@@ -140,31 +145,46 @@ class OnPolicyRunner:
                     "heading_error_signed_mean": torch.zeros((), device=self.device),
                     "heading_error_abs_max": torch.zeros((), device=self.device),
                     "torso_contact_fraction": torch.zeros((), device=self.device),
-                    "torso_termination_fraction": torch.zeros((), device=self.device)
-                }   
-                
+                    "torso_termination_fraction": torch.zeros((), device=self.device),
+                    "physics_ms": torch.zeros((), device=self.device),
+                    "lidar_ms": torch.zeros((), device=self.device),
+                    "state_ms": torch.zeros((), device=self.device),
+                }
+
                 for _ in range(self.cfg["num_steps_per_env"]):
                     # Sample actions
                     actions = self.alg.act(obs)
                     # Step the environment
-                    obs, rewards, dones, extras = self.env.step(actions.to(self.env.device))
+                    obs, rewards, dones, extras = self.env.step(
+                        actions.to(self.env.device)
+                    )
                     tracking_sum += extras["lin_vel_x_rew"].mean()
                     tracking_count += 1
                     for key, value in extras["foot_diag"].items():
                         foot_sums[key] += value
-                    #contact_sums["undesired_contacts"] += extras["undesired_contacts"]
+                    # contact_sums["undesired_contacts"] += extras["undesired_contacts"]
                     # Check for NaN values from the environment
                     if self.cfg.get("check_for_nan", True):
                         check_nan(obs, rewards, dones)
                     # Move to device
-                    obs, rewards, dones = (obs.to(self.device), rewards.to(self.device), dones.to(self.device))
-                    
+                    obs, rewards, dones = (
+                        obs.to(self.device),
+                        rewards.to(self.device),
+                        dones.to(self.device),
+                    )
+
                     # Process the step
                     self.alg.process_env_step(obs, rewards, dones, extras)
                     # Extract intrinsic rewards if RND is used (only for logging)
-                    intrinsic_rewards = self.alg.intrinsic_rewards if self.cfg["algorithm"]["rnd_cfg"] else None
+                    intrinsic_rewards = (
+                        self.alg.intrinsic_rewards
+                        if self.cfg["algorithm"]["rnd_cfg"]
+                        else None
+                    )
                     # Book keeping
-                    self.logger.process_env_step(rewards, dones, extras, intrinsic_rewards)
+                    self.logger.process_env_step(
+                        rewards, dones, extras, intrinsic_rewards
+                    )
                     if record_video:
                         self.env._update_follow_camera()
                         cam.render()
@@ -178,17 +198,20 @@ class OnPolicyRunner:
             if record_video:
                 cam.stop_recording(**stop_recording_kwargs)
                 print(f"Video gespeichert unter: {video_path}")
-                if wandb.run is not None and video_path.exists():  # Prüfen, ob WandB aktiv ist
-                        wandb.log({
-                            "Eval_Video": wandb.Video(str(video_path), fps=50, format="mp4")
-                        }, step=it)  # Der step ordnet das Video dem richtigen Zeitpunkt zu
+                if (
+                    wandb.run is not None and video_path.exists()
+                ):  # Prüfen, ob WandB aktiv ist
+                    wandb.log(
+                        {
+                            "Eval_Video": wandb.Video(
+                                str(video_path), fps=50, format="mp4"
+                            )
+                        },
+                        step=it,
+                    )  # Der step ordnet das Video dem richtigen Zeitpunkt zu
             rollout_tracking = tracking_sum / tracking_count
             if curriculum_cfg is not None and curriculum_cfg["enabled"]:
-                self.update_curriculum(
-                        curriculum_cfg,
-                        it,
-                        rollout_tracking
-                    )
+                self.update_curriculum(curriculum_cfg, it, rollout_tracking)
             # Update policy
             loss_dict = self.alg.update()
 
@@ -197,8 +220,10 @@ class OnPolicyRunner:
             self.current_learning_iteration = it
             num_steps = self.cfg["num_steps_per_env"]
 
-            foot_means = {    key: value / self.cfg["num_steps_per_env"]
-                        for key, value in foot_sums.items()}
+            foot_means = {
+                key: value / self.cfg["num_steps_per_env"]
+                for key, value in foot_sums.items()
+            }
 
             # Log information
             self.logger.log(
@@ -210,7 +235,9 @@ class OnPolicyRunner:
                 loss_dict=loss_dict,
                 learning_rate=self.alg.learning_rate,
                 action_std=self.alg.get_policy().output_std,
-                rnd_weight=self.alg.rnd.weight if self.cfg["algorithm"]["rnd_cfg"] else None,
+                rnd_weight=self.alg.rnd.weight
+                if self.cfg["algorithm"]["rnd_cfg"]
+                else None,
                 diagnostics=foot_means,
             )
 
@@ -225,7 +252,11 @@ class OnPolicyRunner:
 
         # Save the final model after training and stop the logging writer
         if self.logger.writer is not None:
-            self.save(os.path.join(self.logger.log_dir, f"model_{self.current_learning_iteration}.pt"))  # type: ignore
+            self.save(
+                os.path.join(
+                    self.logger.log_dir, f"model_{self.current_learning_iteration}.pt"
+                )
+            )  # type: ignore
             self.logger.stop_logging_writer()
         return self.current_lin_vel_x
 
@@ -239,7 +270,11 @@ class OnPolicyRunner:
         self.logger.save_model(path, self.current_learning_iteration)
 
     def load(
-        self, path: str, load_cfg: dict | None = None, strict: bool = True, map_location: str | None = None
+        self,
+        path: str,
+        load_cfg: dict | None = None,
+        strict: bool = True,
+        map_location: str | None = None,
     ) -> dict:
         """Load the models and training state from a given path.
 
@@ -274,7 +309,9 @@ class OnPolicyRunner:
         traced_model = torch.jit.script(jit_model)
         traced_model.save(save_path)
 
-    def export_policy_to_onnx(self, path: str, filename: str = "policy.onnx", verbose: bool = False) -> None:
+    def export_policy_to_onnx(
+        self, path: str, filename: str = "policy.onnx", verbose: bool = False
+    ) -> None:
         """Export the model into an ONNX file."""
         onnx_model = self.alg.get_policy().as_onnx(verbose=verbose)
         onnx_model.to("cpu")
@@ -340,15 +377,14 @@ class OnPolicyRunner:
             )
 
         # Initialize torch distributed
-        torch.distributed.init_process_group(backend="nccl", rank=self.gpu_global_rank, world_size=self.gpu_world_size)
+        torch.distributed.init_process_group(
+            backend="nccl", rank=self.gpu_global_rank, world_size=self.gpu_world_size
+        )
         # Set device to the local rank
         torch.cuda.set_device(self.gpu_local_rank)
 
     def update_curriculum(
-        self,
-        curriculum_cfg: dict,
-        it: int,
-        rewards: torch.Tensor
+        self, curriculum_cfg: dict, it: int, rewards: torch.Tensor
     ) -> None:
         """Update the curriculum based on reward performance."""
 
@@ -363,12 +399,12 @@ class OnPolicyRunner:
         threshold_size = curriculum_cfg.get("threshold_size", 20)
 
         increase_anyway = (
-            it != 0
-            and increase_anyway_thresh
-            and it % increase_anyway_thresh == 0
+            it != 0 and increase_anyway_thresh and it % increase_anyway_thresh == 0
         )
 
-        tracking_lin_vel_x = rewards[:, 0].mean() if rewards.ndim == 2 else rewards.mean()
+        tracking_lin_vel_x = (
+            rewards[:, 0].mean() if rewards.ndim == 2 else rewards.mean()
+        )
 
         if not hasattr(self, "curriculum_buffer") or self.curriculum_buffer is None:
             self.curriculum_buffer = torch.zeros(
@@ -391,9 +427,15 @@ class OnPolicyRunner:
 
         # --- NEU: immer die aktuelle Zielgeschwindigkeit + rohen Tracking-Wert loggen ---
         if self.logger.writer is not None:
-            self.logger.writer.add_scalar("Curriculum/lin_vel_x_cmd", self.current_lin_vel_x, it)
-            self.logger.writer.add_scalar("Curriculum/tracking_lin_vel_x_raw", tracking_lin_vel_x.item(), it)
-            self.logger.writer.add_scalar("Curriculum/buffer_full", float(self.buffer_full), it)
+            self.logger.writer.add_scalar(
+                "Curriculum/lin_vel_x_cmd", self.current_lin_vel_x, it
+            )
+            self.logger.writer.add_scalar(
+                "Curriculum/tracking_lin_vel_x_raw", tracking_lin_vel_x.item(), it
+            )
+            self.logger.writer.add_scalar(
+                "Curriculum/buffer_full", float(self.buffer_full), it
+            )
 
         if not self.buffer_full:
             return
@@ -405,9 +447,7 @@ class OnPolicyRunner:
             self.logger.writer.add_scalar(
                 "Curriculum/avg_tracking_lin_vel_x", avg_tracking_lin_vel_x.item(), it
             )
-            self.logger.writer.add_scalar(
-                "Curriculum/threshold", threshold, it
-            )
+            self.logger.writer.add_scalar("Curriculum/threshold", threshold, it)
             self.logger.writer.add_scalar(
                 "Curriculum/increase_anyway_flag", float(increase_anyway), it
             )
@@ -416,13 +456,17 @@ class OnPolicyRunner:
             current_cmd = self.current_lin_vel_x
             new_lin_vel_x = min(current_cmd + delta_lin_vel_x, max_lin_vel_x)
             self.current_lin_vel_x = new_lin_vel_x
-            self.env.set_commands(lin_vel_x=new_lin_vel_x, lin_vel_y=0.0, ang_vel_yaw=0.0)
+            self.env.set_commands(
+                lin_vel_x=new_lin_vel_x, lin_vel_y=0.0, ang_vel_yaw=0.0
+            )
 
             # --- NEU: expliziter Marker für den Curriculum-Sprung selbst ---
             if self.logger.writer is not None:
                 self.logger.writer.add_scalar("Curriculum/step_event", 1.0, it)
                 self.logger.writer.add_scalar(
-                    "Curriculum/step_triggered_by_increase_anyway", float(increase_anyway), it
+                    "Curriculum/step_triggered_by_increase_anyway",
+                    float(increase_anyway),
+                    it,
                 )
 
             print(
@@ -430,6 +474,6 @@ class OnPolicyRunner:
                 f"avg_tracking_lin_vel_x={avg_tracking_lin_vel_x.item():.4f} "
                 f">= {threshold}, setting lin_vel_x to {new_lin_vel_x:.4f}"
             )
-            # reset Buffer 
+            # reset Buffer
             self.counter = 0
             self.buffer_full = False
