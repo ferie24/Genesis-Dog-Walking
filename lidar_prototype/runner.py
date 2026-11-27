@@ -65,6 +65,8 @@ def build_env(
     command_range: dict = None,
     command_range_allowed: bool = False,
     terminate_on_torso_contact: bool = False,
+    *,
+    terrain_config: dict,
 ) -> Go2WalkingEnv:
     from make_environment import Go2WalkingEnv
 
@@ -81,6 +83,7 @@ def build_env(
         command_range_allowed=command_range_allowed,
         terminate_on_torso_contact=terminate_on_torso_contact,
         lidar_config=lidar_config,
+        terrain_config=terrain_config,
     )
     env.command_range = command_range
     return env
@@ -110,7 +113,7 @@ def load_latest_checkpoint(runner: OnPolicyRunner, log_dir: Path, device: str) -
     if not checkpoint_paths:
         raise FileNotFoundError(f"Kein Checkpoint in {log_dir} gefunden.")
 
-    latest_checkpoint = sorted(checkpoint_paths, key=_iter_from_name)[-1]
+    latest_checkpoint = max(checkpoint_paths, key=_iter_from_name)
     print(f"Lade Checkpoint: {latest_checkpoint.name}")
 
     with torch.inference_mode():
@@ -175,7 +178,7 @@ def make_eval_video(
         )  # Der step ordnet das Video dem richtigen Zeitpunkt zu
 
 
-def get_config(config_name: str) -> tuple[dict, dict, dict, dict, dict]:
+def get_config(config_name: str) -> tuple[dict, dict, dict, dict, dict, dict]:
     configs = build_configs(config_name)
     if not configs:
         raise ValueError(f"Keine Konfiguration für '{config_name}' gefunden.")
@@ -185,11 +188,12 @@ def get_config(config_name: str) -> tuple[dict, dict, dict, dict, dict]:
         configs.get("Curriculum_Config", {}),
         configs.get("Environment_Config", {}),
         configs.get("Lidar_Config", {}),
+        configs.get("Terrain_Config", {}),
     )
 
 
 def load_saved_config(config_path: Path):
-    """Read a local snapshot or a W&B config, including its LiDAR settings."""
+    """Read a local snapshot or a W&B config."""
     saved = yaml.safe_load(config_path.read_text())
     configs = []
     for key, wandb_key in (
@@ -198,6 +202,7 @@ def load_saved_config(config_path: Path):
         ("Curriculum_Config", "Curriculum"),
         ("Environment_Config", "Environement_cfg"),
         ("Lidar_Config", "Lidar_cfg"),
+        ("Terrain_Config", "Terrain_cfg"),
     ):
         value = saved.get(key, saved.get(wandb_key))
         if isinstance(value, dict) and "value" in value:
@@ -206,7 +211,7 @@ def load_saved_config(config_path: Path):
             # Snapshots from the first LiDAR prototype nested this in the env.
             value = configs[3].pop("lidar_config", None)
         if not isinstance(value, dict):
-            raise ValueError(
+            raise TypeError(
                 f"Gespeicherte Konfiguration enthält keinen gültigen {key}-Block: {config_path}"
             )
         configs.append(deepcopy(value))
@@ -318,7 +323,9 @@ def prepare_training(args):
             raise ValueError(
                 "Konfigurationsname nicht ableitbar; --config_name angeben."
             )
-        train_cfg, reward_cfg, curriculum_cfg, env_cfg, lidar_cfg = deepcopy(configs)
+        train_cfg, reward_cfg, curriculum_cfg, env_cfg, lidar_cfg, terrain_cfg = (
+            deepcopy(configs)
+        )
         if curriculum_cfg.get("enabled", False):
             raise ValueError(
                 "Resume eines aktiven Curriculums ist nicht unterstützt: dessen Zustand fehlt im Checkpoint."
@@ -351,8 +358,8 @@ def prepare_training(args):
         }
     else:
         config_name = args.config_name or "config_A"
-        train_cfg, reward_cfg, curriculum_cfg, env_cfg, lidar_cfg = deepcopy(
-            get_config(config_name)
+        train_cfg, reward_cfg, curriculum_cfg, env_cfg, lidar_cfg, terrain_cfg = (
+            deepcopy(get_config(config_name))
         )
         source = f"aktuelle config.py: {config_name}"
     if args.iterations is not None:
@@ -361,7 +368,7 @@ def prepare_training(args):
         train_cfg["video_interval"] = args.video_interval
     return (
         config_name,
-        (train_cfg, reward_cfg, curriculum_cfg, env_cfg, lidar_cfg),
+        (train_cfg, reward_cfg, curriculum_cfg, env_cfg, lidar_cfg, terrain_cfg),
         source,
         resume,
     )
@@ -381,7 +388,7 @@ def restore_training(runner, resume: dict, device: str):
 def main(argv=None) -> None:
     args = parse_args(argv)
     config_name, configs, config_source, resume = prepare_training(args)
-    train_cfg, reward_cfg, curriculum_cfg, env_cfg, lidar_cfg = configs
+    train_cfg, reward_cfg, curriculum_cfg, env_cfg, lidar_cfg, terrain_cfg = configs
     print(f"Konfiguration: {config_source}", flush=True)
     print(f"LiDAR-Konfiguration: {lidar_cfg}", flush=True)
     iterations = train_cfg.get("num_learning_iterations", 4000)
@@ -423,6 +430,7 @@ def main(argv=None) -> None:
         command_range_allowed=env_cfg.get("command_range_allowed", False),
         terminate_on_torso_contact=env_cfg.get("terminate_on_torso_contact", False),
         lidar_config=lidar_cfg,
+        terrain_config=terrain_cfg,
     )
 
     logs_root = project_root / "logs"
@@ -439,6 +447,7 @@ def main(argv=None) -> None:
                 "Curriculum_Config": curriculum_cfg,
                 "Environment_Config": env_cfg,
                 "Lidar_Config": lidar_cfg,
+                "Terrain_Config": terrain_cfg,
             },
             sort_keys=False,
         )
@@ -456,6 +465,7 @@ def main(argv=None) -> None:
             "Train_cfg": train_cfg,
             "Environement_cfg": env_cfg,
             "Lidar_cfg": lidar_cfg,
+            "Terrain_cfg": terrain_cfg,
             "Resume": resume,
         },
         sync_tensorboard=True,  # Der magische Trick! Zieht sich alle TB-Daten.
@@ -509,6 +519,7 @@ def main(argv=None) -> None:
         command_range_allowed=False,
         terminate_on_torso_contact=env_cfg.get("terminate_on_torso_contact", False),
         lidar_config=lidar_cfg,
+        terrain_config=terrain_cfg,
     )
     video_dir = project_root / "video" / run_name
     video_dir.mkdir(parents=True, exist_ok=True)

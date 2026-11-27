@@ -35,6 +35,7 @@ class Go2WalkingEnv:
         termination_grace_s=1.5,
         *,
         lidar_config: dict,
+        terrain_config: dict,
     ):
         """
         Args:
@@ -47,12 +48,14 @@ class Go2WalkingEnv:
             min_base_height: Height below which the robot is considered fallen
             min_up_dot: Minimum dot(base_up, world_up) before considering the robot tipped
             lidar_config: Complete LiDAR settings supplied by the runner.
+            terrain_config: Terrain morph and spawn position supplied by the runner.
         """
         self.device = torch.device(device)
         self.num_envs = num_envs
         self.show_viewer = show_viewer
         self.use_terrain = use_terrain
         self.lidar_config = deepcopy(lidar_config)
+        self.terrain_config = deepcopy(terrain_config)
         self.cfg = {
             "env": {
                 "num_envs": num_envs,
@@ -60,6 +63,7 @@ class Go2WalkingEnv:
                 "episode_length_s": episode_length_s,
             },
             "lidar": self.lidar_config,
+            "terrain": self.terrain_config,
         }
         # Termination tolerances; loosen to avoid instant resets when touching down
         self.min_base_height = min_base_height
@@ -244,26 +248,12 @@ class Go2WalkingEnv:
     def _add_terrain(self):
         """Add terrain (flat plane or complex terrain)"""
         if self.use_terrain:
-            # Complex terrain with height variations - smoothed out
             self.terrain = self.scene.add_entity(
-                gs.morphs.Terrain(
-                    n_subterrains=(1, 1),
-                    horizontal_scale=0.25,
-                    vertical_scale=0.005,
-                    subterrain_size=(60, 40),
-                    subterrain_types="fractal_terrain",
-                    randomize=False,
-                    subterrain_parameters={
-                        "fractal_terrain": {
-                            "levels": 8,
-                            "scale": 3.0,
-                        },
-                    },
-                ),
+                gs.morphs.Terrain(**self.terrain_config["morph"])
             )
 
             self.base_init_pos = torch.tensor(
-                [10.0, 20.0, 1.0],
+                self.terrain_config["spawn_position"],
                 device=self.device,
             )
         else:
@@ -399,8 +389,9 @@ class Go2WalkingEnv:
             else:
                 geom_meta = self.terrain.geoms[0].metadata
                 hf_raw = geom_meta["height_field"]
-                h_scale = float(geom_meta.get("horizontal_scale", 0.25))
-                v_scale = float(geom_meta.get("vertical_scale", 0.005))
+                morph = self.terrain_config["morph"]
+                h_scale = float(geom_meta.get("horizontal_scale", morph["horizontal_scale"]))
+                v_scale = float(geom_meta.get("vertical_scale", morph["vertical_scale"]))
             self._terrain_heights_m = (
                 torch.as_tensor(hf_raw, device=self.device, dtype=torch.float32) * v_scale
             )

@@ -101,7 +101,7 @@ def build_configs(config_name: str) -> dict:
             "seed": 7,
             "use_terrain": True,
             "episode_length_s": 30.0,
-            "num_envs": 4096,
+            "num_envs": 2048,
             "command_range": {
                 "lin_vel_x": [0.1, 0.8],
                 "lin_vel_y": [0.0, 0.0],
@@ -110,6 +110,20 @@ def build_configs(config_name: str) -> dict:
             },
             "command_range_allowed": True,
             "terminate_on_torso_contact": True,
+        },
+        "Terrain_Config": {
+            "spawn_position": [10.0, 20.0, 1.0],
+            "morph": {
+                "n_subterrains": [1, 1],
+                "horizontal_scale": 0.25,
+                "vertical_scale": 0.005,
+                "subterrain_size": [60, 40],
+                "subterrain_types": "fractal_terrain",
+                "randomize": False,
+                "subterrain_parameters": {
+                    "fractal_terrain": {"levels": 8, "scale": 3.0},
+                },
+            },
         },
         "Lidar_Config": {
             "num_horiz_rays": 48,  # 48 x 8 = 384 rays per environment.
@@ -130,12 +144,12 @@ def build_configs(config_name: str) -> dict:
     # Configs B-E differ from config A only by yaw tracking reward weight.
     elif config_name == "config_B":
         cfg = deepcopy(config_A)
-        cfg["Environment_Config"]["seed"] = 6
+        cfg["Environment_Config"]["num_envs"] = 3072
         return cfg
 
     elif config_name == "config_C":
         cfg = deepcopy(config_A)
-        cfg["Environment_Config"]["seed"] = 4
+        cfg["Environment_Config"]["num_envs"] = 2560
         return cfg
 
     elif config_name == "config_D":

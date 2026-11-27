@@ -6,6 +6,7 @@
 *.csv
 *.pt
 *.mp4
+*.sh
 /test/.ipynb_checkpoints
 *.cpython-311.pyc
 */__pycache__/*
