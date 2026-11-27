@@ -117,7 +117,7 @@ def build_configs(config_name: str) -> dict:
                 "n_subterrains": [1, 1],
                 "horizontal_scale": 0.25,
                 "vertical_scale": 0.005,
-                "subterrain_size": [60, 40],
+                "subterrain_size": (60, 40),
                 "subterrain_types": "fractal_terrain",
                 "randomize": False,
                 "subterrain_parameters": {
@@ -145,7 +145,7 @@ def build_configs(config_name: str) -> dict:
     elif config_name == "config_B":
         cfg = deepcopy(config_A)
         cfg["Environment_Config"]["num_envs"] = 3072
-        cfg["Terrain_Config"]["morph"]["subterrain_size"] = [30, 30]
+        cfg["Terrain_Config"]["morph"]["subterrain_size"] = (30, 30)
         cfg["Terrain_Config"]["spawn_position"] = [10.0, 15.0, 1.0]
         return cfg
 
@@ -158,7 +158,7 @@ def build_configs(config_name: str) -> dict:
     elif config_name == "config_D":
         cfg = deepcopy(config_A)
         cfg["Environment_Config"]["num_envs"] = 3072
-        cfg["Terrain_Config"]["morph"]["subterrain_size"] = [30, 30]
+        cfg["Terrain_Config"]["morph"]["subterrain_size"] = (30, 30)
         cfg["Terrain_Config"]["spawn_position"] = [10.0, 15.0, 1.0]
         cfg["Terrain_Config"]["morph"]["horizontal_scale"] = 0.3
         return cfg
