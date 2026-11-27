@@ -145,16 +145,22 @@ def build_configs(config_name: str) -> dict:
     elif config_name == "config_B":
         cfg = deepcopy(config_A)
         cfg["Environment_Config"]["num_envs"] = 3072
+        cfg["Terrain_Config"]["morph"]["subterrain_size"] = [30, 30]
+        cfg["Terrain_Config"]["spawn_position"] = [10.0, 15.0, 1.0]
         return cfg
 
     elif config_name == "config_C":
         cfg = deepcopy(config_A)
-        cfg["Environment_Config"]["num_envs"] = 2560
+        cfg["Environment_Config"]["num_envs"] = 4096
+        cfg["Terrain_Config"]["morph"]["horizontal_scale"] = 0.5
         return cfg
 
     elif config_name == "config_D":
         cfg = deepcopy(config_A)
-        cfg["Environment_Config"]["seed"] = 345
+        cfg["Environment_Config"]["num_envs"] = 3072
+        cfg["Terrain_Config"]["morph"]["subterrain_size"] = [30, 30]
+        cfg["Terrain_Config"]["spawn_position"] = [10.0, 15.0, 1.0]
+        cfg["Terrain_Config"]["morph"]["horizontal_scale"] = 0.3
         return cfg
 
     elif config_name == "config_E":
