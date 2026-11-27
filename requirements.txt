@@ -13,6 +13,7 @@ torchaudio>=2.1
 # --- RL and training ---
 
 gymnasium>=0.29
+tensordict
 # or gym==0.26 if your environment still uses gym API
 
 # --- Simulation (choose one backend) ---
@@ -24,6 +25,7 @@ genesis-world>=0.3.5
 # --- Logging & experiment tracking ---
 wandb>=0.17.0
 tensorboard>=2.16
+GitPython
 
 # --- Utilities ---
 opencv-python>=4.9
