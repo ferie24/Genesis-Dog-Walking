@@ -148,6 +148,7 @@ class OnPolicyRunner:
                     "torso_termination_fraction": torch.zeros((), device=self.device),
                     "physics_ms": torch.zeros((), device=self.device),
                     "lidar_ms": torch.zeros((), device=self.device),
+                    "lidar_read_ms": torch.zeros((), device=self.device),
                     "state_ms": torch.zeros((), device=self.device),
                 }
 
@@ -161,6 +162,8 @@ class OnPolicyRunner:
                     tracking_sum += extras["lin_vel_x_rew"].mean()
                     tracking_count += 1
                     for key, value in extras["foot_diag"].items():
+                        foot_sums[key] += value
+                    for key, value in extras["step_timings"].items():
                         foot_sums[key] += value
                     # contact_sums["undesired_contacts"] += extras["undesired_contacts"]
                     # Check for NaN values from the environment

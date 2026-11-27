@@ -169,6 +169,14 @@ def build_configs(config_name: str) -> dict:
         cfg["Terrain_Config"]["morph"]["subterrain_size"] = (30, 30)
         cfg["Terrain_Config"]["spawn_position"] = [10.0, 15.0, 1.0]
         return cfg
+
+    elif config_name == "config_F":
+            cfg = deepcopy(config_A)
+            cfg["Environment_Config"]["num_envs"] = 256
+            cfg["Terrain_Config"]["morph"]["subterrain_size"] = (30, 30)
+            cfg["Terrain_Config"]["spawn_position"] = [10.0, 15.0, 1.0]
+            return cfg
+    
     else:
         valid = [
             "config_A",
