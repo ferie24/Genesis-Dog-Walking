@@ -1,0 +1,18 @@
+# Google Colab GPU runtime (Linux x86_64, Python 3.10-3.13).
+--extra-index-url https://download.pytorch.org/whl/cu128
+
+# Keep the PyTorch packages on the same CUDA 12.8 build.
+torch==2.10.0+cu128
+torchvision==0.25.0+cu128
+torchaudio==2.10.0+cu128
+
+# Genesis pulls in its matching Quadrants and rendering dependencies.
+genesis-world==1.4.5
+
+# Training and experiment logging.
+gymnasium>=0.29
+tensordict==0.12.1
+PyYAML>=6.0
+wandb>=0.22
+tensorboard>=2.16
+GitPython>=3.1
