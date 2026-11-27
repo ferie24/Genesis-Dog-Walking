@@ -1,7 +1,6 @@
 import inspect
 import math
 from copy import deepcopy
-
 from time import perf_counter
 
 import genesis as gs
@@ -481,6 +480,34 @@ class Go2WalkingEnv:
             device=self.device,
         )
 
+    def _synchronize_timing_device(self):
+        if self.device.type == "cuda":
+            torch.cuda.synchronize(self.device)
+
+    def _step_scene_with_timing(self) -> dict[str, float]:
+        # Genesis updates the LiDAR inside Scene.step(), after the physics substeps.
+        sensor_manager = self.scene.sim._sensor_manager
+        sensor_step = sensor_manager.step
+        timings = {}
+
+        def timed_sensor_step():
+            self._synchronize_timing_device()
+            sensor_start = perf_counter()
+            sensor_step()
+            self._synchronize_timing_device()
+            sensor_end = perf_counter()
+            timings["physics_ms"] = (sensor_start - physics_start) * 1_000
+            timings["lidar_ms"] = (sensor_end - sensor_start) * 1_000
+
+        self._synchronize_timing_device()
+        sensor_manager.step = timed_sensor_step
+        try:
+            physics_start = perf_counter()
+            self.scene.step()
+        finally:
+            sensor_manager.step = sensor_step
+        return timings
+
     def step(self, actions):
         """
         Step the environment forward.
@@ -502,24 +529,18 @@ class Go2WalkingEnv:
         self.target_dof_pos.add_(self.actions, alpha=0.25)
 
         self.robot.control_dofs_position(self.target_dof_pos, self.dof_indices)
-        # Step simulation
-        torch.cuda.synchronize()
-        t0 = perf_counter()
-        self.scene.step()
-        torch.cuda.synchronize()
-        t1 = perf_counter()
-        self._update_lidar_observations()
-        torch.cuda.synchronize()
-        t2 = perf_counter()
+        step_timings = self._step_scene_with_timing()
 
-        
-        # Update state
+        self._synchronize_timing_device()
+        lidar_read_start = perf_counter()
+        self._update_lidar_observations()
+        self._synchronize_timing_device()
+        state_start = perf_counter()
         self._update_state()
-        torch.cuda.synchronize()
-        t3 = perf_counter()
-        physics_ms = (t1 - t0) * 1_000
-        lidar_ms = (t2 - t1) * 1_000
-        state_ms = (t3 - t2) * 1_000
+        self._synchronize_timing_device()
+        state_end = perf_counter()
+        step_timings["lidar_read_ms"] = (state_start - lidar_read_start) * 1_000
+        step_timings["state_ms"] = (state_end - state_start) * 1_000
         # Compute observations and rewards
         self._compute_observations()
         rewards, lin_vel_x_rew = self._compute_rewards()
@@ -587,9 +608,7 @@ class Go2WalkingEnv:
             "time_outs": time_outs_out.float(),
             "lin_vel_x_rew": lin_vel_x_rew,
             "foot_diag": foot_diag,
-            "physics_ms": physics_ms,
-            "lidar_ms": lidar_ms,
-            "state_ms": state_ms,
+            "step_timings": step_timings,
         }
         if diagnostics is not None:
             extras["diagnostics"] = diagnostics
