@@ -90,9 +90,7 @@ def build_configs(config_name: str) -> dict:
         },
         "Curriculum_Config": {
             "enabled": False,
-            "start_lin_vel_x": 0.5,
-            "max_lin_vel_x": 0.5,
-            "delta_lin_vel_x": 0.05,
+            "increase_ceil_delta": 0.3,
             "curriculum_threshold": 0.85,
             "increase_anyway_threshold": 5000,
             "threshold_size": 30,
@@ -101,23 +99,22 @@ def build_configs(config_name: str) -> dict:
             "seed": 7,
             "use_terrain": True,
             "episode_length_s": 30.0,
-            "num_envs": 2048,
+            "num_envs": 4096,
             "command_range": {
                 "lin_vel_x": [0.1, 0.8],
                 "lin_vel_y": [0.0, 0.0],
                 "ang_vel_yaw": [-0.4, 0.4],
                 "steps": [150, 251],  # 3-5 seconds at 50Hz
             },
-            "command_range_allowed": True,
             "terminate_on_torso_contact": True,
         },
         "Terrain_Config": {
-            "spawn_position": [10.0, 20.0, 1.0],
+            "spawn_position": [10.0, 15.0, 1.0],
             "morph": {
-                "n_subterrains": [1, 1],
+                "n_subterrains": (1, 1),
                 "horizontal_scale": 0.25,
                 "vertical_scale": 0.005,
-                "subterrain_size": (60, 40),
+                "subterrain_size": (30, 30),
                 "subterrain_types": "fractal_terrain",
                 "randomize": False,
                 "subterrain_parameters": {
@@ -135,6 +132,7 @@ def build_configs(config_name: str) -> dict:
             "max_range": 6.00,
             "lidar_offset": [0.30, 0.0, 0.10],  # Meters in the base link frame.
             "draw_debug": False,
+            "return_points": True,
         },
     }
 
@@ -144,39 +142,31 @@ def build_configs(config_name: str) -> dict:
     # Configs B-E differ from config A only by yaw tracking reward weight.
     elif config_name == "config_B":
         cfg = deepcopy(config_A)
-        cfg["Environment_Config"]["num_envs"] = 3072
-        cfg["Terrain_Config"]["morph"]["subterrain_size"] = (30, 30)
-        cfg["Terrain_Config"]["spawn_position"] = [10.0, 15.0, 1.0]
+        cfg["Environment_Config"]["command_range"]["lin_vel_x"] = [0.1, 1.5]
+        cfg["Environment_Config"]["command_range"]["steps"] = [250, 500]
         return cfg
 
     elif config_name == "config_C":
         cfg = deepcopy(config_A)
-        cfg["Environment_Config"]["num_envs"] = 4096
-        cfg["Terrain_Config"]["morph"]["horizontal_scale"] = 0.5
+        cfg["Environment_Config"]["command_range"]["lin_vel_x"] = [0.1, 2.0]
+        cfg["Environment_Config"]["command_range"]["steps"] = [250, 800]
         return cfg
 
     elif config_name == "config_D":
         cfg = deepcopy(config_A)
-        cfg["Environment_Config"]["num_envs"] = 3072
-        cfg["Terrain_Config"]["morph"]["subterrain_size"] = (30, 30)
-        cfg["Terrain_Config"]["spawn_position"] = [10.0, 15.0, 1.0]
-        cfg["Terrain_Config"]["morph"]["horizontal_scale"] = 0.3
+        cfg["Lidar_Config"]["return_points"] = False
         return cfg
 
     elif config_name == "config_E":
         cfg = deepcopy(config_A)
-        cfg["Environment_Config"]["num_envs"] = 4096
-        cfg["Terrain_Config"]["morph"]["subterrain_size"] = (30, 30)
-        cfg["Terrain_Config"]["spawn_position"] = [10.0, 15.0, 1.0]
+        cfg["Environment_Config"]["command_range"]["lin_vel_x"] = [0.5, 1.5]
         return cfg
 
     elif config_name == "config_F":
-            cfg = deepcopy(config_A)
-            cfg["Environment_Config"]["num_envs"] = 256
-            cfg["Terrain_Config"]["morph"]["subterrain_size"] = (30, 30)
-            cfg["Terrain_Config"]["spawn_position"] = [10.0, 15.0, 1.0]
-            return cfg
-    
+        cfg = deepcopy(config_A)
+        cfg["Environment_Config"]["num_envs"] = 256
+        return cfg
+
     else:
         valid = [
             "config_A",
@@ -184,6 +174,7 @@ def build_configs(config_name: str) -> dict:
             "config_C",
             "config_D",
             "config_E",
+            "config_F",
         ]
         raise ValueError(
             f"Unknown config_name: {config_name}. Valid configs are: {', '.join(valid)}"

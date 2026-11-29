@@ -58,12 +58,10 @@ def build_env(
     num_envs: int,
     show_viewer: bool,
     lidar_config: dict,
-    lin_vel_x: float = None,
     use_terrain: bool = None,
     episode_length_s: float = None,
     reward_cfg: dict = None,
     command_range: dict = None,
-    command_range_allowed: bool = False,
     terminate_on_torso_contact: bool = False,
     *,
     terrain_config: dict,
@@ -80,7 +78,6 @@ def build_env(
         min_up_dot=0.1,
         reward_fn=reward_fn,
         min_base_height=0.22,
-        command_range_allowed=command_range_allowed,
         terminate_on_torso_contact=terminate_on_torso_contact,
         lidar_config=lidar_config,
         terrain_config=terrain_config,
@@ -255,10 +252,16 @@ def parse_args(argv=None):
         type=Path,
         help="Training mit allen Lernzuständen dieses Checkpoints fortsetzen.",
     )
-    parser.add_argument(
+    resume_config = parser.add_mutually_exclusive_group()
+    resume_config.add_argument(
         "--saved-config",
         type=Path,
         help="Gespeicherte config.yaml für Resume ausdrücklich auswählen.",
+    )
+    resume_config.add_argument(
+        "--use-current-config",
+        action="store_true",
+        help="Beim Resume die aktuelle Konfiguration aus config.py verwenden.",
     )
     parser.add_argument(
         "--dry-run",
@@ -294,22 +297,15 @@ def parse_args(argv=None):
             parser.error(
                 "--saved-config benötigt --resume-from und eine vorhandene Konfigurationsdatei."
             )
+    if args.use_current_config and args.resume_from is None:
+        parser.error("--use-current-config benötigt --resume-from.")
     return args
 
 
 def prepare_training(args):
-    """Resolve the historical configuration before creating a scene or new run."""
+    """Resolve the training configuration before creating a scene or new run."""
     resume = None
     if args.resume_from is not None:
-        configs, source = (
-            load_saved_config(args.saved_config)
-            if args.saved_config is not None
-            else load_config(args.resume_from)
-        )
-        if not Path(source).is_file():
-            raise ValueError(
-                "Gespeicherte Run-Konfiguration fehlt. Mit --saved-config config.yaml angeben."
-            )
         match = re.fullmatch(
             r"go2_genesis_rsl_rl_(config_\w+)_v\d+", args.resume_from.parent.name
         )
@@ -323,6 +319,13 @@ def prepare_training(args):
             raise ValueError(
                 "Konfigurationsname nicht ableitbar; --config_name angeben."
             )
+        if args.use_current_config:
+            configs = get_config(config_name)
+            source = f"aktuelle config.py: {config_name}"
+        elif args.saved_config is not None:
+            configs, source = load_saved_config(args.saved_config)
+        else:
+            configs, source = load_config(args.resume_from)
         train_cfg, reward_cfg, curriculum_cfg, env_cfg, lidar_cfg, terrain_cfg = (
             deepcopy(configs)
         )

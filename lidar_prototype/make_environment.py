@@ -249,9 +249,12 @@ class Go2WalkingEnv:
     def _add_terrain(self):
         """Add terrain (flat plane or complex terrain)"""
         if self.use_terrain:
-            self.terrain = self.scene.add_entity(
-                gs.morphs.Terrain(**self.terrain_config["morph"])
-            )
+            morph = dict(self.terrain_config["morph"])
+            # Saved YAML configurations represent these Genesis tuple fields as lists.
+            for key in ("n_subterrains", "subterrain_size"):
+                if isinstance(morph.get(key), list):
+                    morph[key] = tuple(morph[key])
+            self.terrain = self.scene.add_entity(gs.morphs.Terrain(**morph))
 
             self.base_init_pos = torch.tensor(
                 self.terrain_config["spawn_position"],
@@ -307,6 +310,7 @@ class Go2WalkingEnv:
                 min_range=cfg["min_range"],
                 max_range=cfg["max_range"],
                 return_world_frame=False,
+                return_points=cfg.get("return_points", True),
                 draw_debug=cfg["draw_debug"],
             )
         )

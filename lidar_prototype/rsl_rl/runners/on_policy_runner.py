@@ -396,7 +396,7 @@ class OnPolicyRunner:
             return
 
         max_lin_vel_x = curriculum_cfg.get("max_lin_vel_x", 1.0)
-        delta_lin_vel_x = curriculum_cfg.get("delta_lin_vel_x", 0.1)
+        increase_ceil_delta = curriculum_cfg.get("increase_ceil_delta", 0.3)
         threshold = curriculum_cfg.get("curriculum_threshold", 0.85)
         increase_anyway_thresh = curriculum_cfg.get("increase_anyway_threshold", 500)
         threshold_size = curriculum_cfg.get("threshold_size", 20)
@@ -457,7 +457,7 @@ class OnPolicyRunner:
 
         if avg_tracking_lin_vel_x >= threshold or increase_anyway:
             current_cmd = self.current_lin_vel_x
-            new_lin_vel_x = min(current_cmd + delta_lin_vel_x, max_lin_vel_x)
+            new_lin_vel_x = min(current_cmd + increase_ceil_delta, max_lin_vel_x)
             self.current_lin_vel_x = new_lin_vel_x
             self.env.set_commands(
                 lin_vel_x=new_lin_vel_x, lin_vel_y=0.0, ang_vel_yaw=0.0
