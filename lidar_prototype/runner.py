@@ -61,15 +61,17 @@ def build_env(
     use_terrain: bool = None,
     episode_length_s: float = None,
     reward_cfg: dict = None,
-    command_range: dict = None,
+    command_range: dict | None = None,
     terminate_on_torso_contact: bool = False,
     *,
+    min_base_height: float = 0.22,
     terrain_config: dict,
+    robot_config: dict,
 ) -> Go2WalkingEnv:
     from make_environment import Go2WalkingEnv
 
     reward_fn = build_reward_fn(reward_cfg)
-    env = Go2WalkingEnv(
+    return Go2WalkingEnv(
         num_envs=num_envs,
         device=device,
         show_viewer=show_viewer,
@@ -77,13 +79,13 @@ def build_env(
         episode_length_s=episode_length_s,
         min_up_dot=0.1,
         reward_fn=reward_fn,
-        min_base_height=0.22,
+        min_base_height=min_base_height,
+        command_range=command_range,
         terminate_on_torso_contact=terminate_on_torso_contact,
         lidar_config=lidar_config,
         terrain_config=terrain_config,
+        robot_config=robot_config,
     )
-    env.command_range = command_range
-    return env
 
 
 def _iter_from_name(path_obj: Path) -> int:
@@ -175,7 +177,7 @@ def make_eval_video(
         )  # Der step ordnet das Video dem richtigen Zeitpunkt zu
 
 
-def get_config(config_name: str) -> tuple[dict, dict, dict, dict, dict, dict]:
+def get_config(config_name: str) -> tuple[dict, dict, dict, dict, dict, dict, dict]:
     configs = build_configs(config_name)
     if not configs:
         raise ValueError(f"Keine Konfiguration für '{config_name}' gefunden.")
@@ -186,6 +188,7 @@ def get_config(config_name: str) -> tuple[dict, dict, dict, dict, dict, dict]:
         configs.get("Environment_Config", {}),
         configs.get("Lidar_Config", {}),
         configs.get("Terrain_Config", {}),
+        configs.get("Robot_Config", {}),
     )
 
 
@@ -200,6 +203,7 @@ def load_saved_config(config_path: Path):
         ("Environment_Config", "Environement_cfg"),
         ("Lidar_Config", "Lidar_cfg"),
         ("Terrain_Config", "Terrain_cfg"),
+        ("Robot_Config", "Robot_cfg"),
     ):
         value = saved.get(key, saved.get(wandb_key))
         if isinstance(value, dict) and "value" in value:
@@ -207,6 +211,8 @@ def load_saved_config(config_path: Path):
         if value is None and key == "Lidar_Config":
             # Snapshots from the first LiDAR prototype nested this in the env.
             value = configs[3].pop("lidar_config", None)
+        if value is None and key == "Robot_Config":
+            value = {}
         if not isinstance(value, dict):
             raise TypeError(
                 f"Gespeicherte Konfiguration enthält keinen gültigen {key}-Block: {config_path}"
@@ -326,9 +332,15 @@ def prepare_training(args):
             configs, source = load_saved_config(args.saved_config)
         else:
             configs, source = load_config(args.resume_from)
-        train_cfg, reward_cfg, curriculum_cfg, env_cfg, lidar_cfg, terrain_cfg = (
-            deepcopy(configs)
-        )
+        (
+            train_cfg,
+            reward_cfg,
+            curriculum_cfg,
+            env_cfg,
+            lidar_cfg,
+            terrain_cfg,
+            robot_config,
+        ) = deepcopy(configs)
         if curriculum_cfg.get("enabled", False):
             raise ValueError(
                 "Resume eines aktiven Curriculums ist nicht unterstützt: dessen Zustand fehlt im Checkpoint."
@@ -361,9 +373,15 @@ def prepare_training(args):
         }
     else:
         config_name = args.config_name or "config_A"
-        train_cfg, reward_cfg, curriculum_cfg, env_cfg, lidar_cfg, terrain_cfg = (
-            deepcopy(get_config(config_name))
-        )
+        (
+            train_cfg,
+            reward_cfg,
+            curriculum_cfg,
+            env_cfg,
+            lidar_cfg,
+            terrain_cfg,
+            robot_config,
+        ) = deepcopy(get_config(config_name))
         source = f"aktuelle config.py: {config_name}"
     if args.iterations is not None:
         train_cfg["num_learning_iterations"] = args.iterations
@@ -371,7 +389,15 @@ def prepare_training(args):
         train_cfg["video_interval"] = args.video_interval
     return (
         config_name,
-        (train_cfg, reward_cfg, curriculum_cfg, env_cfg, lidar_cfg, terrain_cfg),
+        (
+            train_cfg,
+            reward_cfg,
+            curriculum_cfg,
+            env_cfg,
+            lidar_cfg,
+            terrain_cfg,
+            robot_config,
+        ),
         source,
         resume,
     )
@@ -391,7 +417,15 @@ def restore_training(runner, resume: dict, device: str):
 def main(argv=None) -> None:
     args = parse_args(argv)
     config_name, configs, config_source, resume = prepare_training(args)
-    train_cfg, reward_cfg, curriculum_cfg, env_cfg, lidar_cfg, terrain_cfg = configs
+    (
+        train_cfg,
+        reward_cfg,
+        curriculum_cfg,
+        env_cfg,
+        lidar_cfg,
+        terrain_cfg,
+        robot_config,
+    ) = configs
     print(f"Konfiguration: {config_source}", flush=True)
     print(f"LiDAR-Konfiguration: {lidar_cfg}", flush=True)
     iterations = train_cfg.get("num_learning_iterations", 4000)
@@ -418,7 +452,6 @@ def main(argv=None) -> None:
         device=device,
         num_envs=env_cfg.get("num_envs", 4096),
         show_viewer=False,
-        lin_vel_x=curriculum_cfg["start_lin_vel_x"],
         use_terrain=env_cfg.get("use_terrain", True),
         episode_length_s=env_cfg.get("episode_length_s", 30.0),
         reward_cfg=reward_cfg,
@@ -430,10 +463,11 @@ def main(argv=None) -> None:
                 "ang_vel_yaw": (0.0, 0.0),
             },
         ),
-        command_range_allowed=env_cfg.get("command_range_allowed", False),
+        min_base_height=env_cfg.get("min_base_height", 0.22),
         terminate_on_torso_contact=env_cfg.get("terminate_on_torso_contact", False),
         lidar_config=lidar_cfg,
         terrain_config=terrain_cfg,
+        robot_config=robot_config,
     )
 
     logs_root = project_root / "logs"
@@ -451,6 +485,7 @@ def main(argv=None) -> None:
                 "Environment_Config": env_cfg,
                 "Lidar_Config": lidar_cfg,
                 "Terrain_Config": terrain_cfg,
+                "Robot_Config": robot_config,
             },
             sort_keys=False,
         )
@@ -470,6 +505,7 @@ def main(argv=None) -> None:
             "Lidar_cfg": lidar_cfg,
             "Terrain_cfg": terrain_cfg,
             "Resume": resume,
+            "Robot_cfg": robot_config,
         },
         sync_tensorboard=True,  # Der magische Trick! Zieht sich alle TB-Daten.
         dir=project_root / "logs",
@@ -489,7 +525,7 @@ def main(argv=None) -> None:
     print(f"Run name: {run_name}")
     print(f"Seed: {env_cfg.get('seed', 1)}")
     print(f"Logs: {log_dir}")
-    print(f"Start command lin_vel_x: {curriculum_cfg['start_lin_vel_x']}")
+    print(f"Forward command range: {env.command_range['lin_vel_x']}")
     # print(f"Num envs: {env_cfg.get("num_envs", 4096)}")
     print(
         f"Total learning iterations: {train_cfg.get('num_learning_iterations', 4000)}"
@@ -499,9 +535,8 @@ def main(argv=None) -> None:
     print("Reward configuration:", reward_cfg)
     print("Train_cfg: ", train_cfg)
 
-    final_vel = runner.learn(
+    runner.learn(
         num_learning_iterations=train_cfg.get("num_learning_iterations", 4000),
-        # curriculum=True,
         curriculum_cfg=curriculum_cfg,
         init_at_random_ep_len=True,
     )
@@ -515,14 +550,14 @@ def main(argv=None) -> None:
         device=device,
         num_envs=1,
         show_viewer=False,
-        lin_vel_x=final_vel,
         use_terrain=env_cfg.get("use_terrain", True),
         episode_length_s=env_cfg.get("episode_length_s", 30.0),
         reward_cfg=reward_cfg,
-        command_range_allowed=False,
         terminate_on_torso_contact=env_cfg.get("terminate_on_torso_contact", False),
         lidar_config=lidar_cfg,
         terrain_config=terrain_cfg,
+        robot_config=robot_config,
+        min_base_height=env_cfg.get("min_base_height", 0.22),
     )
     video_dir = project_root / "video" / run_name
     video_dir.mkdir(parents=True, exist_ok=True)

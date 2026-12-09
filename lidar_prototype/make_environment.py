@@ -30,13 +30,14 @@ class Go2WalkingEnv:
         min_base_height=0.15,
         min_up_dot=0.2,
         reward_fn=None,
-        command_range_allowed=False,
         terminate_on_torso_contact=False,
         collect_diagnostics=False,
         termination_grace_s=1.5,
         *,
+        command_range: dict | None = None,
         lidar_config: dict,
         terrain_config: dict,
+        robot_config: dict,
     ):
         """
         Args:
@@ -48,6 +49,7 @@ class Go2WalkingEnv:
             termination_grace_s: Seconds after each reset before failure termination
             min_base_height: Height below which the robot is considered fallen
             min_up_dot: Minimum dot(base_up, world_up) before considering the robot tipped
+            command_range: Ranges for random commands. None keeps manually set commands.
             lidar_config: Complete LiDAR settings supplied by the runner.
             terrain_config: Terrain morph and spawn position supplied by the runner.
         """
@@ -56,6 +58,7 @@ class Go2WalkingEnv:
         self.show_viewer = show_viewer
         self.use_terrain = use_terrain
         self.lidar_config = deepcopy(lidar_config)
+        self.robot_config = deepcopy(robot_config)
         self.terrain_config = deepcopy(terrain_config)
         self.cfg = {
             "env": {
@@ -127,13 +130,7 @@ class Go2WalkingEnv:
 
         # Command targets (linear and angular velocities)
         self.commands = torch.zeros((self.num_envs, 3), device=self.device)
-        self.command_range_allowed = command_range_allowed
-        self.command_range = {
-            "lin_vel_x": (0.2, 0.8),  # Forward/backward velocity range (m/s)
-            "lin_vel_y": (0.0, 0.0),  # Lateral velocity range (m/s)
-            "ang_vel_yaw": (0.0, 0.0),  # Yaw angular velocity range (rad/s)
-            "steps": (150, 251),  # 3-5 seconds; upper bound is exclusive
-        }
+        self.command_range = command_range
         self.command_steps_left = torch.zeros(
             self.num_envs, device=self.device, dtype=torch.long
         )
@@ -467,7 +464,7 @@ class Go2WalkingEnv:
         self.lidar_obs[env_ids, :-1] = 1.0
         self.lidar_obs[env_ids, -1] = 0.0
 
-        if self.command_range_allowed:
+        if self.command_range is not None:
             self._sample_commands(env_ids)
         self._update_state()
         self._compute_observations()
@@ -526,11 +523,18 @@ class Go2WalkingEnv:
             info: Additional info dictionary
         """
         # Clip actions
-        torch.clamp(actions, -1.0, 1.0, out=self.actions)
+        torch.clamp(
+            actions,
+            -self.robot_config.get("action_clip", 1.0),
+            self.robot_config.get("action_clip", 1.0),
+            out=self.actions,
+        )
 
         # Apply actions to robot
         self.target_dof_pos.copy_(self.default_dof_pos)
-        self.target_dof_pos.add_(self.actions, alpha=0.25)
+        self.target_dof_pos.add_(
+            self.actions, alpha=self.robot_config.get("alpha", 0.4)
+        )  # Scale the action influence
 
         self.robot.control_dofs_position(self.target_dof_pos, self.dof_indices)
         step_timings = self._step_scene_with_timing()
@@ -588,11 +592,14 @@ class Go2WalkingEnv:
         # Capture the final pose before an automatic reset replaces it.
         if self.record_eval_video:
             self._update_follow_camera()
-            self.camera.render()
+            rgb, *_ = self.camera.render()
+            if diagnostics is not None:
+                diagnostics["camera_rgb"] = rgb
+                diagnostics["lidar_scan"] = self.lidar_obs[:, :-1].clone()
 
         # Reward and diagnostics above belong to the command used for this action.
         # Publish changed commands only in the observations for the next action.
-        if self.command_range_allowed:
+        if self.command_range is not None:
             self.command_steps_left -= 1
             due = (self.command_steps_left <= 0) & ~done_buf
             self._sample_commands(env_mask=due)
@@ -976,7 +983,9 @@ class Go2WalkingEnv:
         new_commands = torch.empty(
             (count, 3), device=self.device, dtype=self.commands.dtype
         )
-        new_commands[:, 0].uniform_(*self.command_range["lin_vel_x"])
+        new_commands[:, 0].uniform_(
+            self.command_range["lin_vel_x"][0], self.command_range["lin_vel_x"][1]
+        )
         new_commands[:, 1].uniform_(*self.command_range["lin_vel_y"])
         new_commands[:, 2].uniform_(*self.command_range["ang_vel_yaw"])
         new_commands[:, 0] = torch.where(translate, new_commands[:, 0], 0.0)

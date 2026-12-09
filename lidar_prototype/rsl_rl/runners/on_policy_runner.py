@@ -67,8 +67,6 @@ class OnPolicyRunner:
 
         self.current_learning_iteration = 0
         self.counter = 0
-        self.current_lin_vel_x = self.env.commands[0][0].item()
-        # self.current_lin_vel_x = torch.tensor(0.0, device=rewards.device)
 
     def learn(
         self,
@@ -221,7 +219,6 @@ class OnPolicyRunner:
             stop = time.time()
             learn_time = stop - start
             self.current_learning_iteration = it
-            num_steps = self.cfg["num_steps_per_env"]
 
             foot_means = {
                 key: value / self.cfg["num_steps_per_env"]
@@ -261,7 +258,6 @@ class OnPolicyRunner:
                 )
             )  # type: ignore
             self.logger.stop_logging_writer()
-        return self.current_lin_vel_x
 
     def save(self, path: str, infos: dict | None = None) -> None:
         """Save the models and training state to a given path and upload them if external logging is used."""
@@ -395,15 +391,9 @@ class OnPolicyRunner:
         if not enabled:
             return
 
-        max_lin_vel_x = curriculum_cfg.get("max_lin_vel_x", 1.0)
         increase_ceil_delta = curriculum_cfg.get("increase_ceil_delta", 0.3)
         threshold = curriculum_cfg.get("curriculum_threshold", 0.85)
-        increase_anyway_thresh = curriculum_cfg.get("increase_anyway_threshold", 500)
         threshold_size = curriculum_cfg.get("threshold_size", 20)
-
-        increase_anyway = (
-            it != 0 and increase_anyway_thresh and it % increase_anyway_thresh == 0
-        )
 
         tracking_lin_vel_x = (
             rewards[:, 0].mean() if rewards.ndim == 2 else rewards.mean()
@@ -428,54 +418,35 @@ class OnPolicyRunner:
         if self.counter == 0:
             self.buffer_full = True
 
-        # --- NEU: immer die aktuelle Zielgeschwindigkeit + rohen Tracking-Wert loggen ---
-        if self.logger.writer is not None:
-            self.logger.writer.add_scalar(
-                "Curriculum/lin_vel_x_cmd", self.current_lin_vel_x, it
-            )
-            self.logger.writer.add_scalar(
-                "Curriculum/tracking_lin_vel_x_raw", tracking_lin_vel_x.item(), it
-            )
-            self.logger.writer.add_scalar(
-                "Curriculum/buffer_full", float(self.buffer_full), it
-            )
+        self.logger.writer.add_scalar(
+            "Curriculum/current_ceilling", self.env.command_range["lin_vel_x"][1], it
+        )
+        self.logger.writer.add_scalar(
+            "Curriculum/tracking_lin_vel_x_raw", tracking_lin_vel_x.item(), it
+        )
 
         if not self.buffer_full:
             return
 
         avg_tracking_lin_vel_x = self.curriculum_buffer.mean()
 
-        # --- NEU: geglätteten Buffer-Mittelwert immer loggen, sobald der Buffer voll ist ---
-        if self.logger.writer is not None:
-            self.logger.writer.add_scalar(
-                "Curriculum/avg_tracking_lin_vel_x", avg_tracking_lin_vel_x.item(), it
-            )
-            self.logger.writer.add_scalar("Curriculum/threshold", threshold, it)
-            self.logger.writer.add_scalar(
-                "Curriculum/increase_anyway_flag", float(increase_anyway), it
-            )
+        self.logger.writer.add_scalar(
+            "Curriculum/avg_tracking_lin_vel_x", avg_tracking_lin_vel_x.item(), it
+        )
 
-        if avg_tracking_lin_vel_x >= threshold or increase_anyway:
-            current_cmd = self.current_lin_vel_x
-            new_lin_vel_x = min(current_cmd + increase_ceil_delta, max_lin_vel_x)
-            self.current_lin_vel_x = new_lin_vel_x
-            self.env.set_commands(
-                lin_vel_x=new_lin_vel_x, lin_vel_y=0.0, ang_vel_yaw=0.0
-            )
+        if avg_tracking_lin_vel_x >= threshold:  # or increase_anyway:
+            x_range = self.env.command_range["lin_vel_x"]
+            new_x_ceilling = min(x_range[1] + increase_ceil_delta, x_range[2])
+            new_x_lower = max(x_range[0] - increase_ceil_delta, x_range[1])
+            x_range = (x_range[0], new_x_ceilling, x_range[2])
+            self.env.command_range["lin_vel_x"] = x_range
 
-            # --- NEU: expliziter Marker für den Curriculum-Sprung selbst ---
-            if self.logger.writer is not None:
-                self.logger.writer.add_scalar("Curriculum/step_event", 1.0, it)
-                self.logger.writer.add_scalar(
-                    "Curriculum/step_triggered_by_increase_anyway",
-                    float(increase_anyway),
-                    it,
-                )
+            self.logger.writer.add_scalar("Curriculum/step_event", 1.0, it)
 
             print(
                 f"Updating curriculum at iteration {it}: "
                 f"avg_tracking_lin_vel_x={avg_tracking_lin_vel_x.item():.4f} "
-                f">= {threshold}, setting lin_vel_x to {new_lin_vel_x:.4f}"
+                f">= {threshold}, setting lin_vel_x to {x_range[1]:.4f}"
             )
             # reset Buffer
             self.counter = 0

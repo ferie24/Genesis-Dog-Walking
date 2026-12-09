@@ -89,10 +89,9 @@ def build_configs(config_name: str) -> dict:
             "tracking_sigma_ang_vel": 0.05,
         },
         "Curriculum_Config": {
-            "enabled": False,
-            "increase_ceil_delta": 0.3,
+            "enabled": True,
+            "increase_ceil_delta": 0.15,
             "curriculum_threshold": 0.85,
-            "increase_anyway_threshold": 5000,
             "threshold_size": 30,
         },
         "Environment_Config": {
@@ -101,15 +100,16 @@ def build_configs(config_name: str) -> dict:
             "episode_length_s": 30.0,
             "num_envs": 4096,
             "command_range": {
-                "lin_vel_x": [0.1, 0.8],
+                "lin_vel_x": [0.1, 0.5, 3.0],  # min, initial max, absolute max
                 "lin_vel_y": [0.0, 0.0],
                 "ang_vel_yaw": [-0.4, 0.4],
-                "steps": [150, 251],  # 3-5 seconds at 50Hz
+                "steps": [450, 800],  # 3-5 seconds at 50Hz
             },
             "terminate_on_torso_contact": True,
+            "min_base_height": 0.22,
         },
         "Terrain_Config": {
-            "spawn_position": [10.0, 15.0, 1.0],
+            "spawn_position": [5.0, 15.0, 1.0],
             "morph": {
                 "n_subterrains": (1, 1),
                 "horizontal_scale": 0.25,
@@ -134,6 +134,7 @@ def build_configs(config_name: str) -> dict:
             "draw_debug": False,
             "return_points": True,
         },
+        "Robot_Config": {"alpha": 0.3, "action_clip": 1.5},
     }
 
     if config_name == "config_A":
@@ -142,24 +143,28 @@ def build_configs(config_name: str) -> dict:
     # Configs B-E differ from config A only by yaw tracking reward weight.
     elif config_name == "config_B":
         cfg = deepcopy(config_A)
-        cfg["Environment_Config"]["command_range"]["lin_vel_x"] = [0.1, 1.5]
-        cfg["Environment_Config"]["command_range"]["steps"] = [250, 500]
+        cfg["Terrain_Config"]["morph"]["subterrain_size"] = (110, 30)
         return cfg
 
     elif config_name == "config_C":
         cfg = deepcopy(config_A)
-        cfg["Environment_Config"]["command_range"]["lin_vel_x"] = [0.1, 2.0]
-        cfg["Environment_Config"]["command_range"]["steps"] = [250, 800]
+        cfg["Robot_Config"]["action_clip"] = 2.0
+        cfg["Terrain_Config"]["morph"]["subterrain_size"] = (110, 30)
+        cfg["Environment_Config"]["min_base_height"] = 0.3
         return cfg
 
     elif config_name == "config_D":
         cfg = deepcopy(config_A)
-        cfg["Lidar_Config"]["return_points"] = False
+        cfg["Robot_Config"]["action_clip"] = 2.0
+        cfg["Terrain_Config"]["morph"]["subterrain_size"] = (110, 30)
+        cfg["Environment_Config"]["min_base_height"] = 0.28
         return cfg
 
     elif config_name == "config_E":
         cfg = deepcopy(config_A)
-        cfg["Environment_Config"]["command_range"]["lin_vel_x"] = [0.5, 1.5]
+        cfg["Robot_Config"]["action_clip"] = 2.0
+        cfg["Terrain_Config"]["morph"]["subterrain_size"] = (110, 30)
+        cfg["Environment_Config"]["min_base_height"] = 0.235
         return cfg
 
     elif config_name == "config_F":
