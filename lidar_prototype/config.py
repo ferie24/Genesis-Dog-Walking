@@ -30,7 +30,7 @@ def build_configs(config_name: str) -> dict:
             "num_steps_per_env": 96,
             "save_interval": 100,
             "obs_groups": {
-                "actor": ["policy", "lidar"],
+                "actor": ["proprioception", "command", "lidar"],
                 "critic": ["policy", "lidar"],
             },
             "num_learning_iterations": 10000,
@@ -114,7 +114,7 @@ def build_configs(config_name: str) -> dict:
                 "n_subterrains": (1, 1),
                 "horizontal_scale": 0.25,
                 "vertical_scale": 0.005,
-                "subterrain_size": (30, 30),
+                "subterrain_size": (110, 30),
                 "subterrain_types": "fractal_terrain",
                 "randomize": False,
                 "subterrain_parameters": {
@@ -134,7 +134,7 @@ def build_configs(config_name: str) -> dict:
             "draw_debug": False,
             "return_points": True,
         },
-        "Robot_Config": {"alpha": 0.3, "action_clip": 1.5},
+        "Robot_Config": {"alpha": 0.3, "action_clip": 2.0},
     }
 
     if config_name == "config_A":
@@ -143,27 +143,21 @@ def build_configs(config_name: str) -> dict:
     # Configs B-E differ from config A only by yaw tracking reward weight.
     elif config_name == "config_B":
         cfg = deepcopy(config_A)
-        cfg["Terrain_Config"]["morph"]["subterrain_size"] = (110, 30)
+        cfg["Terrain_Config"]["spawn_position"] = [5.0, 15.0, 0.36]
         return cfg
 
     elif config_name == "config_C":
         cfg = deepcopy(config_A)
-        cfg["Robot_Config"]["action_clip"] = 2.0
-        cfg["Terrain_Config"]["morph"]["subterrain_size"] = (110, 30)
-        cfg["Environment_Config"]["min_base_height"] = 0.3
+        cfg["Terrain_Config"]["spawn_position"] = [5.0, 15.0, 0.185]
         return cfg
 
     elif config_name == "config_D":
         cfg = deepcopy(config_A)
-        cfg["Robot_Config"]["action_clip"] = 2.0
-        cfg["Terrain_Config"]["morph"]["subterrain_size"] = (110, 30)
         cfg["Environment_Config"]["min_base_height"] = 0.28
         return cfg
 
     elif config_name == "config_E":
         cfg = deepcopy(config_A)
-        cfg["Robot_Config"]["action_clip"] = 2.0
-        cfg["Terrain_Config"]["morph"]["subterrain_size"] = (110, 30)
         cfg["Environment_Config"]["min_base_height"] = 0.235
         return cfg
 

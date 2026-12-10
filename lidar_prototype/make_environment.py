@@ -176,6 +176,7 @@ class Go2WalkingEnv:
         # Initialize the simulation
         self._create_scene()
         self._add_terrain()
+        self._add_obstacles()
         self._add_robot()
         self._add_lidar()
 
@@ -242,7 +243,19 @@ class Go2WalkingEnv:
             rigid_options=gs.options.RigidOptions(**rigid_kwargs),
             show_viewer=self.show_viewer,
         )
+    def _add_obstacles(self):
+        spawn_x, spawn_y, _ = map(float, self.terrain_config["spawn_position"])
 
+        self.obstacles = [
+            self.scene.add_entity(
+                gs.morphs.Box(
+                    pos=(spawn_x + 2.0, spawn_y, 0.35),
+                    size=(0.45, 0.70, 0.70),  # Länge, Breite, Höhe in Metern
+                    fixed=True,
+                    collision=True,
+                )
+            )
+        ]
     def _add_terrain(self):
         """Add terrain (flat plane or complex terrain)"""
         if self.use_terrain:
@@ -385,22 +398,23 @@ class Go2WalkingEnv:
         self.base_height_above_terrain = torch.zeros(self.num_envs, device=self.device)
         if self.use_terrain:
             if getattr(self.terrain, "terrain_hf", None) is not None:
-                hf_raw = self.terrain.terrain_hf
+                # Genesis exposes terrain_hf with the vertical scale already applied.
+                height_field = self.terrain.terrain_hf
                 h_scale = float(self.terrain.terrain_scale[0])
-                v_scale = float(self.terrain.terrain_scale[1])
+                height_to_meters = 1.0
             else:
                 geom_meta = self.terrain.geoms[0].metadata
-                hf_raw = geom_meta["height_field"]
+                height_field = geom_meta["height_field"]
                 morph = self.terrain_config["morph"]
                 h_scale = float(
                     geom_meta.get("horizontal_scale", morph["horizontal_scale"])
                 )
-                v_scale = float(
+                height_to_meters = float(
                     geom_meta.get("vertical_scale", morph["vertical_scale"])
                 )
             self._terrain_heights_m = (
-                torch.as_tensor(hf_raw, device=self.device, dtype=torch.float32)
-                * v_scale
+                torch.as_tensor(height_field, device=self.device, dtype=torch.float32)
+                * height_to_meters
             )
             self._terrain_horizontal_scale = h_scale
 
@@ -472,9 +486,14 @@ class Go2WalkingEnv:
         return self.obs_buf
 
     def get_observations(self):
+        
         return TensorDict(
             {
                 "policy": self.obs_buf.clone(),
+                "proprioception": torch.cat(
+                    (self.obs_buf[:, 3:9], self.obs_buf[:, 12:48]), dim=-1
+                ),
+                "command": self.commands.clone(),
                 "lidar": self.lidar_obs.clone(),
             },
             batch_size=[self.num_envs],
