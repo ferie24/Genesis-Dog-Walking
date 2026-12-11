@@ -176,7 +176,7 @@ class Go2WalkingEnv:
         # Initialize the simulation
         self._create_scene()
         self._add_terrain()
-        self._add_obstacles()
+        #self._add_obstacles()
         self._add_robot()
         self._add_lidar()
 
@@ -243,19 +243,21 @@ class Go2WalkingEnv:
             rigid_options=gs.options.RigidOptions(**rigid_kwargs),
             show_viewer=self.show_viewer,
         )
+
     def _add_obstacles(self):
         spawn_x, spawn_y, _ = map(float, self.terrain_config["spawn_position"])
 
         self.obstacles = [
             self.scene.add_entity(
                 gs.morphs.Box(
-                    pos=(spawn_x + 2.0, spawn_y, 0.35),
+                    pos=(spawn_x + 6.0, spawn_y, 0.35),
                     size=(0.45, 0.70, 0.70),  # Länge, Breite, Höhe in Metern
                     fixed=True,
                     collision=True,
                 )
             )
         ]
+
     def _add_terrain(self):
         """Add terrain (flat plane or complex terrain)"""
         if self.use_terrain:
@@ -486,7 +488,7 @@ class Go2WalkingEnv:
         return self.obs_buf
 
     def get_observations(self):
-        
+
         return TensorDict(
             {
                 "policy": self.obs_buf.clone(),

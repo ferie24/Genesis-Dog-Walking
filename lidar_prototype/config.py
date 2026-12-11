@@ -109,7 +109,7 @@ def build_configs(config_name: str) -> dict:
             "min_base_height": 0.22,
         },
         "Terrain_Config": {
-            "spawn_position": [5.0, 15.0, 1.0],
+            "spawn_position": [5.0, 15.0, 0.185],
             "morph": {
                 "n_subterrains": (1, 1),
                 "horizontal_scale": 0.25,
@@ -143,7 +143,8 @@ def build_configs(config_name: str) -> dict:
     # Configs B-E differ from config A only by yaw tracking reward weight.
     elif config_name == "config_B":
         cfg = deepcopy(config_A)
-        cfg["Terrain_Config"]["spawn_position"] = [5.0, 15.0, 0.36]
+        cfg["Terrain_Config"]["morph"]["randomize"] = True
+        cfg["Terrain_Config"]["morph"]["subterrain_parameters"]["fractal_terrain"]["scale"] = 5.0
         return cfg
 
     elif config_name == "config_C":
